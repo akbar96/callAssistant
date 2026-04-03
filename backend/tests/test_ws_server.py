@@ -60,3 +60,35 @@ async def test_unknown_command(server):
     resp = await send_cmd(server, {"type": "bogus.command"})
     assert resp["type"] == "error"
     assert "unknown" in resp["data"]["message"].lower()
+
+@pytest.mark.asyncio
+async def test_call_start(server):
+    resp = await send_cmd(server, {
+        "type": "call.start",
+        "data": {"contactIds": ["contact_a"]}
+    })
+    assert resp["type"] == "call.start"
+    assert resp["data"]["status"] == "recording"
+    assert "contact_a" in resp["data"]["contactIds"]
+
+@pytest.mark.asyncio
+async def test_call_end(server):
+    await send_cmd(server, {"type": "call.start", "data": {}})
+    resp = await send_cmd(server, {"type": "call.end", "data": {}})
+    assert resp["type"] == "call.end"
+    assert resp["data"]["status"] == "ended"
+
+@pytest.mark.asyncio
+async def test_call_new_switches(server):
+    resp1 = await send_cmd(server, {
+        "type": "call.start",
+        "data": {"contactIds": ["contact_a"]}
+    })
+    first_id = resp1["data"]["id"]
+    resp2 = await send_cmd(server, {
+        "type": "call.new",
+        "data": {"contactIds": ["contact_b"]}
+    })
+    assert resp2["type"] == "call.new"
+    assert resp2["data"]["id"] != first_id
+    assert resp2["data"]["status"] == "recording"
