@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+venv/
+.venv/
+
+# Node / Electron
+node_modules/
+frontend/dist/
+frontend/out/
+*.tsbuildinfo
+
+# Models (downloaded during setup, not tracked)
+models/
+
+# App data
+logs/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Environment
+.env
+.env.local
