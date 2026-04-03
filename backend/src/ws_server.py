@@ -2,24 +2,26 @@ import json
 import websockets
 from src.storage import Storage
 from src.models import Contact, CallMeta
+from src.call_manager import CallManager
 
 async def create_server(store: Storage, host: str = "127.0.0.1", port: int = 8765):
-    handler = _make_handler(store)
+    call_manager = CallManager(store)
+    handler = _make_handler(store, call_manager)
     server = await websockets.serve(handler, host, port)
     return server
 
-def _make_handler(store: Storage):
+def _make_handler(store: Storage, call_manager: CallManager):
     async def handler(websocket):
         async for raw in websocket:
             msg = json.loads(raw)
             msg_type = msg.get("type", "")
             data = msg.get("data", {})
-            resp = _route(store, msg_type, data)
+            resp = await _route(store, call_manager, msg_type, data)
             await websocket.send(json.dumps(resp))
     return handler
 
-def _route(store: Storage, msg_type: str, data: dict) -> dict:
-    routes = {
+async def _route(store: Storage, call_manager: CallManager, msg_type: str, data: dict) -> dict:
+    sync_routes = {
         "contacts.list": _contacts_list,
         "contacts.get": _contacts_get,
         "contacts.upsert": _contacts_upsert,
@@ -27,10 +29,18 @@ def _route(store: Storage, msg_type: str, data: dict) -> dict:
         "calls.get": _calls_get,
         "calls.search": _calls_search,
     }
-    fn = routes.get(msg_type)
-    if not fn:
-        return {"type": "error", "data": {"message": f"Unknown command: {msg_type}"}}
-    return fn(store, data)
+    async_routes = {
+        "call.start": _call_start,
+        "call.end": _call_end,
+        "call.new": _call_new,
+    }
+    fn = sync_routes.get(msg_type)
+    if fn:
+        return fn(store, data)
+    afn = async_routes.get(msg_type)
+    if afn:
+        return await afn(call_manager, data)
+    return {"type": "error", "data": {"message": f"Unknown command: {msg_type}"}}
 
 def _contacts_list(store: Storage, data: dict) -> dict:
     contacts = store.list_contacts()
@@ -79,3 +89,25 @@ def _calls_get(store: Storage, data: dict) -> dict:
 def _calls_search(store: Storage, data: dict) -> dict:
     calls = store.search_calls(data.get("keyword", ""))
     return {"type": "calls.search", "data": [c.to_dict() for c in calls]}
+
+# --- Call lifecycle handlers (new) ---
+
+async def _call_start(call_manager: CallManager, data: dict) -> dict:
+    meta = await call_manager.start_call(
+        contact_ids=data.get("contactIds", []),
+        tags=data.get("tags", []),
+    )
+    return {"type": "call.start", "data": meta.to_dict()}
+
+async def _call_end(call_manager: CallManager, data: dict) -> dict:
+    meta = await call_manager.end_call()
+    if not meta:
+        return {"type": "error", "data": {"message": "No active call"}}
+    return {"type": "call.end", "data": meta.to_dict()}
+
+async def _call_new(call_manager: CallManager, data: dict) -> dict:
+    meta = await call_manager.new_call(
+        contact_ids=data.get("contactIds", []),
+        tags=data.get("tags", []),
+    )
+    return {"type": "call.new", "data": meta.to_dict()}
